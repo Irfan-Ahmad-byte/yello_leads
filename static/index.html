@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Yello Leads Scraper</title>
+	<style>
+		:root { --primary:#2563eb; --bg:#0b1220; --card:#0f172a; --muted:#94a3b8; --text:#e5e7eb; --border:#1f2937; --accent:#22c55e; }
+		* { box-sizing: border-box; }
+		body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin:0; background: linear-gradient(135deg, #0b1220, #0b1220 60%, #0a1020); color: var(--text); }
+		.container { max-width: 1100px; margin: 0 auto; padding: 28px; }
+		.header { display:flex; align-items:center; justify-content:space-between; margin-bottom: 16px; }
+		.h1 { font-size: 22px; font-weight: 700; letter-spacing: .3px; }
+		.card { background: var(--card); border:1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: 0 10px 25px rgba(0,0,0,.35); }
+		label { display:block; margin-bottom: 8px; font-weight:600; color: var(--muted); }
+		input[type=text], input[type=number] {
+			width: 100%; padding: 12px 14px; border:1px solid var(--border); background:#0b1220; color:var(--text); border-radius:10px; outline:none;
+		}
+		input::placeholder { color:#64748b; }
+		.btn { padding: 12px 16px; border:none; border-radius:10px; background:var(--primary); color:white; cursor:pointer; font-weight:600; letter-spacing:.3px; }
+		.btn:disabled { background:#334155; cursor:not-allowed; }
+		.grid { display:grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; }
+		.grid2 { display:grid; grid-template-columns: 1fr; gap: 16px; margin-top: 12px; }
+		.actions { display:flex; gap: 12px; align-items:center; margin-top: 16px; }
+		.link { color: var(--accent); text-decoration: none; font-weight:600; }
+
+		.progress { height: 10px; background:#0b1220; border:1px solid var(--border); border-radius: 999px; overflow:hidden; margin-top: 10px; }
+		.progress > div { height:100%; width:0%; background: linear-gradient(90deg, var(--accent), #16a34a); transition: width .2s ease; }
+
+		.logs { margin-top: 14px; height: 160px; overflow:auto; background:#0b1220; border:1px solid var(--border); border-radius:10px; padding:10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+		.log-line { color:#cbd5e1; white-space: pre-wrap; }
+
+		table { width:100%; border-collapse: collapse; margin-top: 20px; }
+		th, td { border:1px solid var(--border); padding:10px; text-align:left; font-size: 13px; }
+		th { background:#111827; color:#cbd5e1; }
+		tr:hover td { background:#0b1220; }
+		#status { margin-top: 10px; color:#cbd5e1; }
+	</style>
+</head>
+<body>
+	<div class="container">
+		<div class="header"><div class="h1">Yello Leads Scraper</div></div>
+		<div class="card">
+			<p style="margin-top:0;color:#cbd5e1">Category URL dalain, pages range select karein, aur zarurat ho to Cookie header paste karein.</p>
+			<div class="grid">
+				<div>
+					<label for="url">Category URL</label>
+					<input id="url" type="text" placeholder="https://www.yello.ae/category/estate-agents/4" />
+				</div>
+				<div>
+					<label for="start">Start Page</label>
+					<input id="start" type="number" min="1" placeholder="4" />
+				</div>
+				<div>
+					<label for="end">End Page</label>
+					<input id="end" type="number" min="1" placeholder="7" />
+				</div>
+			</div>
+			<div class="grid2">
+				<div>
+					<label for="cookie">Cookie (optional)</label>
+					<input id="cookie" type="text" placeholder="CAKEPHP=...; _ga=...; ..." />
+				</div>
+			</div>
+			<div class="actions">
+				<button id="scrapeBtn" class="btn">Scrape</button>
+				<a id="downloadCsv" class="link" href="#" download="leads.csv" style="display:none;">Download CSV</a>
+			</div>
+			<div id="status"></div>
+			<div class="progress"><div id="bar"></div></div>
+			<div class="logs" id="logs"></div>
+		</div>
+
+		<table id="results" style="display:none;">
+			<thead>
+				<tr>
+					<th>Company Name</th>
+					<th>Website</th>
+					<th>Contact Number</th>
+					<th>Mobile Phone</th>
+					<th>Employees</th>
+					<th>Email</th>
+					<th>Company URL</th>
+				</tr>
+			</thead>
+			<tbody></tbody>
+		</table>
+	</div>
+	<script>
+		const urlInput = document.getElementById('url');
+		const startInput = document.getElementById('start');
+		const endInput = document.getElementById('end');
+		const cookieInput = document.getElementById('cookie');
+		const scrapeBtn = document.getElementById('scrapeBtn');
+		const resultsTable = document.getElementById('results');
+		const tbody = resultsTable.querySelector('tbody');
+		const statusEl = document.getElementById('status');
+		const downloadLink = document.getElementById('downloadCsv');
+		const logsEl = document.getElementById('logs');
+		const bar = document.getElementById('bar');
+
+		function setStatus(msg) { statusEl.textContent = msg || ''; }
+		function log(msg) {
+			const div = document.createElement('div');
+			div.className = 'log-line';
+			div.textContent = msg;
+			logsEl.appendChild(div);
+			logsEl.scrollTop = logsEl.scrollHeight;
+		}
+		function setProgress(current, total) {
+			if (!total || total === 0) { bar.style.width = '0%'; return; }
+			const pct = Math.min(100, Math.round((current / total) * 100));
+			bar.style.width = pct + '%';
+		}
+
+		scrapeBtn.addEventListener('click', async () => {
+			const url = urlInput.value.trim();
+			const startPage = startInput.value ? parseInt(startInput.value, 10) : null;
+			const endPage = endInput.value ? parseInt(endInput.value, 10) : null;
+			const cookie = cookieInput.value.trim();
+			if (!url) { setStatus('Meherbani karke sahi URL dalain.'); return; }
+			if ((startPage && startPage < 1) || (endPage && endPage < 1)) { setStatus('Start/End page >= 1 honi chahiye.'); return; }
+
+			setStatus('Scraping jaari hai...');
+			scrapeBtn.disabled = true;
+			resultsTable.style.display = 'none';
+			downloadLink.style.display = 'none';
+			tbody.innerHTML = '';
+			logsEl.innerHTML = '';
+			setProgress(0, 1);
+
+			try {
+				// Stream logs + progress + leads in real-time (NDJSON)
+				let streamUrl = '/api/scrape/stream?url=' + encodeURIComponent(url);
+				if (startPage) streamUrl += '&start_page=' + encodeURIComponent(startPage);
+				if (endPage) streamUrl += '&end_page=' + encodeURIComponent(endPage);
+				if (cookie) streamUrl += '&cookie=' + encodeURIComponent(cookie);
+				const resp = await fetch(streamUrl);
+				if (!resp.ok || !resp.body) throw new Error('Streaming failed');
+
+				const reader = resp.body.getReader();
+				const decoder = new TextDecoder();
+				let buffer = '';
+				let total = 0; let current = 0; let leads = [];
+
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					buffer += decoder.decode(value, { stream: true });
+					let idx;
+					while ((idx = buffer.indexOf('\n')) >= 0) {
+						const line = buffer.slice(0, idx).trim();
+						buffer = buffer.slice(idx + 1);
+						if (!line) continue;
+						let msg;
+						try { msg = JSON.parse(line); } catch { continue; }
+						if (msg.type === 'meta') {
+							total = msg.data.total || 0;
+							log(`Total companies: ${total}`);
+							setProgress(0, total || 1);
+						} else if (msg.type === 'log') {
+							log(msg.data.message || '');
+						} else if (msg.type === 'lead') {
+							leads.push(msg.data);
+							const lead = msg.data;
+							const tr = document.createElement('tr');
+							const cells = [
+								lead.company_name || '',
+								lead.website || '',
+								lead.contact_number || '',
+								lead.mobile_phone || '',
+								lead.employees || '',
+								lead.email || '',
+								lead.company_url || ''
+							];
+							for (const val of cells) {
+								const td = document.createElement('td');
+								td.textContent = val;
+								tr.appendChild(td);
+							}
+							tbody.appendChild(tr);
+							resultsTable.style.display = '';
+						} else if (msg.type === 'progress') {
+							current = msg.data.current || current;
+							setProgress(current, total || 1);
+							setStatus(`Scraping: ${current}/${total}`);
+						} else if (msg.type === 'done') {
+							setProgress(total || current, total || current || 1);
+							setStatus(`Total leads: ${leads.length}`);
+						}
+					}
+				}
+
+				// After stream completes, enable CSV download
+				let csvUrl = '/api/scrape/csv?url=' + encodeURIComponent(url);
+				if (startPage) csvUrl += '&start_page=' + encodeURIComponent(startPage);
+				if (endPage) csvUrl += '&end_page=' + encodeURIComponent(endPage);
+				if (cookie) csvUrl += '&cookie=' + encodeURIComponent(cookie);
+				downloadLink.href = csvUrl;
+				downloadLink.style.display = '';
+			} catch (e) {
+				console.error(e);
+				setStatus('Error aa gaya.');
+				log('Error: ' + (e?.message || e));
+			} finally {
+				scrapeBtn.disabled = false;
+			}
+		});
+	</script>
+</body>
+</html>
